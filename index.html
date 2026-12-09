@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Registro de personas</title>
-<meta name="claude:search" content="Aplicación sencilla para el móvil que guarda personas en una base de datos. Se escribe nombre, apellidos y edad en un formulario y la persona aparece en una lista que se puede buscar y de la que se puede borrar. Estilo de ficha de registro limpia, con tarjetas y colores azul y blanco.">
+<meta name="claude:search" content="Aplicación sencilla para el móvil que guarda personas en una base de datos. Se escribe nombre, apellidos, domicilio y edad en un formulario y la persona aparece en una lista que se puede buscar y de la que se puede borrar. Estilo de ficha de registro limpia, con tarjetas y colores azul y blanco.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
@@ -51,6 +51,7 @@ li{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-
 .who{flex:1}
 .name{font-weight:600;overflow-wrap:anywhere}
 .age{color:var(--muted);font-size:14px;white-space:nowrap}
+.addr{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .del{background:none;color:var(--danger);min-height:44px;min-width:44px;padding:0 10px;font-size:14px}
 .empty{color:var(--muted);text-align:center;padding:24px 8px;border:1px dashed var(--line);border-radius:14px}
 .confirm{display:flex;gap:6px}
@@ -66,6 +67,7 @@ li{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-
 <form id="f" novalidate>
   <label>Nombre<input id="nombre" autocomplete="given-name" maxlength="60" required></label>
   <label>Apellidos<input id="apellidos" autocomplete="family-name" maxlength="80" required></label>
+  <label>Domicilio<input id="domicilio" autocomplete="street-address" maxlength="160" placeholder="Calle, número, piso, ciudad"></label>
    <div class="row">
     <p class="msg" id="msg" aria-live="polite"></p>
     <label>Edad<input id="edad" type="number" inputmode="numeric" min="0" max="130" required></label>
@@ -74,7 +76,7 @@ li{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-
 </form>
 
 <div class="head"><h2>Personas guardadas</h2><span class="count" id="count"></span></div>
-<input class="search" id="q" type="search" placeholder="Buscar por nombre o apellidos" aria-label="Buscar">
+<input class="search" id="q" type="search" placeholder="Buscar por nombre, apellidos o domicilio" aria-label="Buscar">
 <ul id="list"><li class="empty">Cargando…</li></ul>
 </main>
 
@@ -92,7 +94,7 @@ const say = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err
 
 function render(){
   const term = q.value.trim().toLowerCase();
-  const shown = people.filter(p => (p.nombre + ' ' + p.apellidos).toLowerCase().includes(term));
+  const shown = people.filter(p => (p.nombre + ' ' + p.apellidos + ' ' + (p.domicilio || '')).toLowerCase().includes(term));
   count.textContent = people.length === 1 ? '1 persona' : people.length + ' personas';
   if (!people.length) { list.innerHTML = '<li class="empty">Aún no hay nadie guardado.</li>'; return; }
   if (!shown.length) { list.innerHTML = '<li class="empty">No hay resultados.</li>'; return; }
@@ -101,7 +103,7 @@ function render(){
     const act = pending === p.id
       ? '<span class="confirm"><button class="yes" data-yes="'+esc(p.id)+'">Borrar</button><button class="no" data-no="1">No</button></span>'
       : '<button class="del" data-del="'+esc(p.id)+'" aria-label="Borrar a '+esc(p.nombre)+'">Borrar</button>';
-    return '<li><span class="av">'+esc(ini)+'</span><span class="who"><span class="name">'+esc(p.nombre)+' '+esc(p.apellidos)+'</span><br><span class="age">'+esc(p.edad)+' años</span></span>'+act+'</li>';
+    return '<li><span class="av">'+esc(ini)+'</span><span class="who"><span class="name">'+esc(p.nombre)+' '+esc(p.apellidos)+'</span><br><span class="age">'+esc(p.edad)+' años</span>'+(p.domicilio ? '<br><span class="addr">'+esc(p.domicilio)+'</span>' : '')+'</span>'+act+'</li>';
   }).join('');
 }
 
@@ -120,13 +122,13 @@ q.addEventListener('input', render);
 f.addEventListener('submit', async e => {
   e.preventDefault();
   if (!db) return;
-  const nombre = $('nombre').value.trim(), apellidos = $('apellidos').value.trim(), edadTxt = $('edad').value.trim();
+  const nombre = $('nombre').value.trim(), apellidos = $('apellidos').value.trim(), edadTxt = $('edad').value.trim(), domicilio = $('domicilio').value.trim() || null;
   const edad = Number(edadTxt);
   if (!nombre || !apellidos) return say('Escribe el nombre y los apellidos.', true);
   if (edadTxt === '' || !Number.isInteger(edad) || edad < 0 || edad > 130) return say('La edad debe ser un número entre 0 y 130.', true);
   saveBtn.disabled = true; saveBtn.textContent = 'Guardando…';
   try {
-    await api('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ nombre, apellidos, edad }) });
+    await api('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ nombre, apellidos, domicilio, edad }) });
     await load();
     f.reset(); $('nombre').focus(); say(nombre + ' guardado.');
   } catch (err) { say('No se ha podido guardar. Inténtalo de nuevo.', true); }
@@ -144,7 +146,7 @@ async function api(query, opts = {}) {
 }
 
 async function load() {
-  people = await api('?select=id,nombre,apellidos,edad,creado&order=creado.desc');
+  people = await api('?select=id,nombre,apellidos,domicilio,edad,creado&order=creado.desc');
   render();
 }
 
