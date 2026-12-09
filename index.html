@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Registro de personas</title>
-<meta name="claude:search" content="Aplicación sencilla para el móvil que guarda personas en una base de datos. Se escribe nombre, apellidos, domicilio, edad y un comentario en un formulario y la persona aparece en una lista que se puede buscar y de la que se puede borrar. Estilo de ficha de registro limpia, con tarjetas y colores azul y blanco.">
+<meta name="claude:search" content="Aplicación sencilla para el móvil que guarda personas en una base de datos. Se escribe nombre, apellidos, domicilio, edad y un comentario en un formulario y la persona aparece en una lista que se puede buscar; al pulsar una ficha se puede editar, y también se puede borrar. Estilo de ficha de registro limpia, con tarjetas y colores azul y blanco.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
@@ -58,13 +58,19 @@ textarea{resize:vertical;min-height:90px;line-height:1.5}
 .empty{color:var(--muted);text-align:center;padding:24px 8px;border:1px dashed var(--line);border-radius:14px}
 .confirm{display:flex;gap:6px}
 .confirm button{min-height:40px;padding:0 12px;font-size:14px}
+.btns{display:flex;gap:10px}.btns .save{flex:1}
+.cancel{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:0 18px}
+form.editing{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 35%,transparent)}
+li[data-edit]{cursor:pointer}li[data-edit]:hover{border-color:var(--acc)}
+li[data-edit]:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+li.sel{border-color:var(--acc);background:var(--card)}
 .yes{background:var(--danger);color:#fff}.no{background:var(--card);color:var(--ink)}
 </style>
 </head>
 <body>
 <main>
 <h1>Registro de personas</h1>
-<p class="sub">Escribe los datos y pulsa Guardar. Se guardan en una base de datos compartida: cualquiera con el enlace ve la lista.</p>
+<p class="sub">Escribe los datos y pulsa Guardar. Pulsa una persona de la lista para editarla. Se guardan en una base de datos compartida: cualquiera con el enlace ve la lista.</p>
 
 <form id="f" novalidate>
   <label>Nombre<input id="nombre" autocomplete="given-name" maxlength="60" required></label>
@@ -75,7 +81,7 @@ textarea{resize:vertical;min-height:90px;line-height:1.5}
     <p class="msg" id="msg" aria-live="polite"></p>
     <label>Edad<input id="edad" type="number" inputmode="numeric" min="0" max="130" required></label>
   </div>
-  <button class="save" id="save" type="submit" disabled>Conectando…</button>
+  <div class="btns"><button class="save" id="save" type="submit" disabled>Conectando…</button><button class="cancel" id="cancel" type="button" hidden>Cancelar</button></div>
 </form>
 
 <div class="head"><h2>Personas guardadas</h2><span class="count" id="count"></span></div>
@@ -90,7 +96,8 @@ const SUPABASE_URL = 'https://plpioyvaxgnxvhnhqnfe.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBscGlveXZheGdueHZobmhxbmZlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NTc2NzAsImV4cCI6MjExMjMzMzY3MH0.byrqSiDU3rpY4CkQ90puesP8cWgqOGRrckS0n2up87E';
 const $ = id => document.getElementById(id);
 const f = $('f'), msg = $('msg'), saveBtn = $('save'), list = $('list'), count = $('count'), q = $('q');
-let db = null, people = [], pending = null;
+let db = null, people = [], pending = null, editing = null;
+const cancelBtn = $('cancel');
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const say = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); };
@@ -106,17 +113,36 @@ function render(){
     const act = pending === String(p.id)
       ? '<span class="confirm"><button class="yes" data-yes="'+esc(p.id)+'">Borrar</button><button class="no" data-no="1">No</button></span>'
       : '<button class="del" data-del="'+esc(p.id)+'" aria-label="Borrar a '+esc(p.nombre)+'">Borrar</button>';
-    return '<li><span class="av">'+esc(ini)+'</span><span class="who"><span class="name">'+esc(p.nombre)+' '+esc(p.apellidos)+'</span><br><span class="age">'+esc(p.edad)+' años</span>'+(p.domicilio ? '<br><span class="addr">'+esc(p.domicilio)+'</span>' : '')+(p.comentario ? '<span class="note">'+esc(p.comentario)+'</span>' : '')+'</span>'+act+'</li>';
+    return '<li data-edit="'+esc(p.id)+'" tabindex="0" title="Pulsa para editar"'+(editing === String(p.id) ? ' class="sel"' : '')+'><span class="av">'+esc(ini)+'</span><span class="who"><span class="name">'+esc(p.nombre)+' '+esc(p.apellidos)+'</span><br><span class="age">'+esc(p.edad)+' años</span>'+(p.domicilio ? '<br><span class="addr">'+esc(p.domicilio)+'</span>' : '')+(p.comentario ? '<span class="note">'+esc(p.comentario)+'</span>' : '')+'</span>'+act+'</li>';
   }).join('');
 }
 
+function startEdit(id){
+  const p = people.find(x => String(x.id) === id); if (!p) return;
+  editing = id; pending = null;
+  $('nombre').value = p.nombre || ''; $('apellidos').value = p.apellidos || '';
+  $('domicilio').value = p.domicilio || ''; $('comentario').value = p.comentario || ''; $('edad').value = p.edad ?? '';
+  f.classList.add('editing'); cancelBtn.hidden = false; saveBtn.textContent = 'Guardar cambios';
+  say('Editando a ' + p.nombre + ' ' + p.apellidos + '.');
+  render(); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('nombre').focus({ preventScroll: true });
+}
+function stopEdit(){
+  editing = null; f.reset(); f.classList.remove('editing'); cancelBtn.hidden = true;
+  if (db) saveBtn.textContent = 'Guardar'; render();
+}
+cancelBtn.addEventListener('click', () => { stopEdit(); say(''); });
+
+list.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('li[data-edit]')) startEdit(e.target.dataset.edit);
+});
 list.addEventListener('click', async e => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button');
+  if (!b) { const li = e.target.closest('li[data-edit]'); if (li && !getSelection().toString()) startEdit(li.dataset.edit); return; }
   if (b.dataset.del) { pending = b.dataset.del; render(); }
   else if (b.dataset.no) { pending = null; render(); }
   else if (b.dataset.yes) {
     const id = b.dataset.yes; pending = null; b.disabled = true;
-    try { const gone = await api('?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { Prefer: 'return=representation' } }); if (!gone || !gone.length) throw new Error('0 filas'); people = people.filter(p => String(p.id) !== id); render(); say('Persona borrada.'); }
+    try { const gone = await api('?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { Prefer: 'return=representation' } }); if (!gone || !gone.length) throw new Error('0 filas'); people = people.filter(p => String(p.id) !== id); if (editing === id) stopEdit(); else render(); say('Persona borrada.'); }
     catch (err) { say('No se ha podido borrar.', true); render(); }
   }
 });
@@ -129,13 +155,20 @@ f.addEventListener('submit', async e => {
   const edad = Number(edadTxt);
   if (!nombre || !apellidos) return say('Escribe el nombre y los apellidos.', true);
   if (edadTxt === '' || !Number.isInteger(edad) || edad < 0 || edad > 130) return say('La edad debe ser un número entre 0 y 130.', true);
+  const datos = { nombre, apellidos, domicilio, comentario, edad };
+  const id = editing;
   saveBtn.disabled = true; saveBtn.textContent = 'Guardando…';
   try {
-    await api('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ nombre, apellidos, domicilio, comentario, edad }) });
-    await load();
-    f.reset(); $('nombre').focus(); say(nombre + ' guardado.');
-  } catch (err) { say('No se ha podido guardar. Inténtalo de nuevo.', true); }
-  saveBtn.disabled = false; saveBtn.textContent = 'Guardar';
+    if (id) {
+      const done = await api('?id=eq.' + encodeURIComponent(id), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(datos) });
+      if (!done || !done.length) throw new Error('0 filas');
+    } else {
+      await api('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(datos) });
+    }
+    stopEdit(); await load().catch(() => {});
+    $('nombre').focus(); say(id ? 'Cambios guardados.' : nombre + ' guardado.');
+  } catch (err) { say(id ? 'No se han podido guardar los cambios.' : 'No se ha podido guardar. Inténtalo de nuevo.', true); }
+  saveBtn.disabled = false; saveBtn.textContent = editing ? 'Guardar cambios' : 'Guardar';
 });
 
 async function api(query, opts = {}) {
@@ -144,7 +177,7 @@ async function api(query, opts = {}) {
     const r = await fetch(SUPABASE_URL + '/rest/v1/personas' + query, { ...opts, signal: ctl.signal,
       headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.status === 204 || (r.status === 201 && opts.method !== 'DELETE') ? null : r.json();
+    return r.status === 204 || (r.status === 201 && opts.method === 'POST') ? null : r.json();
   } finally { clearTimeout(t); }
 }
 
